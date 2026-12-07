@@ -15,6 +15,18 @@ notify() {
     || echo "notify: Discord refused the message"
 }
 
+# One line per review: verdict dot, repo, PR number, the title linked to the PR, the outcome and its findings.
+review_line() {
+  local repo="$1" n="$2" posted="$3" title="$4"
+  jq -r --arg repo "$repo" --arg n "$n" --arg title "$title" '
+    def plural($k; $one; $many): if (.counts[$k] // 0) > 0 then "\(.counts[$k]) \(if .counts[$k] == 1 then $one else $many end)" else empty end;
+    ({"APPROVED": "🟢", "COMMENTED": "🟡", "CHANGES_REQUESTED": "🔴"}[.state] // "⚪") as $dot
+    | ([plural("blocking"; "blocker"; "blockers"), plural("warning"; "warning"; "warnings"),
+        plural("suggestion"; "suggestion"; "suggestions"), plural("praise"; "accolade"; "accolades")] | join(", ")) as $found
+    | "\($dot) \($repo | split("/")[1]) #\($n) [\(.title // $title)](https://github.com/\($repo)/pull/\($n)) \(.state | ascii_downcase | gsub("_"; " "))\(if $found == "" then "" else ": " + $found end)"
+  ' "$posted"
+}
+
 # A failure before any PR runs repeats every pass: say it once, and again when it clears.
 broken() { [ -f "$STATE/$1.failed" ] || notify "pr-bot: $2"; echo "$2" > "$STATE/$1.failed"; }
 fixed() { [ -f "$STATE/$1.failed" ] && rm -f "$STATE/$1.failed" && notify "pr-bot: $1 works again"; return 0; }
@@ -30,15 +42,17 @@ for name in $("$BOT_DIR/bin/pr-bot" repos); do
   "$BOT_DIR/bin/pr-bot" sweep "$name" 2>&1 | while IFS= read -r line; do
     printf '%s\n' "$line"
     case "$line" in
+      "["*"] RUN "*)
+        n="${line%%]*}"; n="${n//[^0-9]/}"
+        title="$(jq -r ".[] | select(.number==$n) | .title" "$HOME/pr-bot-state/$name/queue.json" 2>/dev/null)" ;;
+    esac
+    case "$line" in
       "PREFLIGHT FAIL"*|"DISCOVER FAIL"*|"pr-bot FAIL"*) broken "$name" "$name: $line" ;;
       "DISCOVER PASS"*) fixed "$name" ;;
       "["*"] RUN PASS"*)
-        n="${line%%]*}"; n="${n//[^0-9]/}"
-        read -r _ _ _ _ rest <<< "$line"
-        notify "Reviewed $repo#$n: $rest" ;;
+        notify "$(review_line "$repo" "$n" "$HOME/pr-bot-state/$name/$n/posted.json" "$title")" ;;
       "["*"] RUN FAIL"*)
-        n="${line%%]*}"; n="${n//[^0-9]/}"
-        notify "Review of $repo#$n failed: ${line#*RUN FAIL: } (on the host: pr-bot status $name)" ;;
+        notify "❌ ${repo#*/} #$n [$title](https://github.com/$repo/pull/$n) review failed: ${line#*RUN FAIL: #$n } (pr-bot status $name)" ;;
     esac
   done
 done
