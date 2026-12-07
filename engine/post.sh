@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Resumes the review session with the repo's post skill, then records the review it left on GitHub at this head,
+# submitted or pending, whichever the skill chose.
+#
+# Usage: NAME=<repo config> post.sh <pr>
+# Writes $STATE/<pr>/{post.json,post.md,posted.json}.
+
+. "$(dirname "$0")/lib.sh"
+N="${1:?usage: post.sh <pr>}"
+RUN="$(run_dir "$N")"; WT="$(wt_dir "$N")"
+LOG="$RUN/post.log"
+SHA="$(meta "$N" .sha)"
+[ "$(cat "$RUN/reviewed.sha" 2>/dev/null)" = "$SHA" ] || die POST "#$N not reviewed at $SHA"
+
+ME="$(gh api user -q .login)" || die POST "gh api user failed"
+latest_mine() {
+  gh api "repos/$REPO/pulls/$N/reviews" --paginate --slurp \
+    | jq -c --arg me "$ME" --arg sha "$SHA" '[.[][] | select(.user.login == $me and .commit_id == $sha)] | last // empty'
+}
+BEFORE="$(latest_mine | jq -r '.id // empty')"
+
+FLAGS=()
+while IFS= read -r f; do FLAGS+=("$f"); done < <(claude_flags "$RUN")
+cd "$WT" || exit 1
+cap "$POST_TIMEOUT" claude -p --resume "$(cat "$RUN/session.id")" "${FLAGS[@]}" \
+  --append-system-prompt "$(cat "$RUN/context.md")" --output-format json "${POST_PROMPT//%n/$N}" \
+  < /dev/null > "$LOG" 2>&1
+RC=$?
+grep '^{' "$LOG" | tail -1 > "$RUN/post.json"
+jq -r '.result // empty' "$RUN/post.json" > "$RUN/post.md" 2>/dev/null
+
+REVIEW="$(latest_mine)"
+if [ -z "$REVIEW" ] || [ "$(jq -r .id <<< "$REVIEW")" = "$BEFORE" ]; then
+  echo "POST FAIL: #$N no new review by $ME at ${SHA:0:7} (exit $RC, log: $LOG)"
+  tail -15 "$RUN/post.md"
+  exit 1
+fi
+jq --arg sha "$SHA" '{sha: $sha, review_id: .id, state, url: .html_url}' <<< "$REVIEW" > "$RUN/posted.json"
+echo "POST PASS #$N ($(jq -r .state "$RUN/posted.json"))"

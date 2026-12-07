@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The bot's command line, run as the bot user. <repo> is a config name: repos/<repo>.env.
+#
+# Usage: pr-bot sweep <repo> [<pr>...]     review new PRs (or exactly these), one at a time
+#        pr-bot status <repo>              where each PR got to, and how to resume its session
+#        pr-bot ask <repo> <pr> <question> ask a PR's review session one question, print the answer
+#        pr-bot open <repo> <pr>           print the command that resumes a PR's session interactively
+#        pr-bot teardown <repo> <pr> [--full]
+#        pr-bot repos                      list the configured repos
+set -uo pipefail
+BOT_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+ENGINE="$BOT_DIR/engine"
+[ -f "$HOME/.config/pr-bot/env" ] && { set -a; . "$HOME/.config/pr-bot/env"; set +a; }
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  repos) for f in "$BOT_DIR"/repos/*.env; do b="$(basename "$f" .env)"; [ "$b" = example ] || echo "$b"; done; exit 0 ;;
+  sweep|status|ask|open|teardown) export NAME="${1:?usage: pr-bot $cmd <repo> ...}"; shift ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+
+case "$cmd" in
+  sweep) exec "$ENGINE/sweep.sh" "$@" ;;
+  teardown) exec "$ENGINE/teardown.sh" "$@" ;;
+esac
+
+. "$ENGINE/lib.sh"
+case "$cmd" in
+  status)
+    [ -d "$STATE" ] || { echo "nothing reviewed yet"; exit 0; }
+    for dir in "$STATE"/[0-9]*/; do
+      [ -d "$dir" ] || continue
+      n="$(basename "$dir")"; r="${dir%/}"
+      sha="$(jq -r .sha "$r/meta.json" 2>/dev/null)"
+      stage=queued
+      [ "$(cat "$r/prepare.ok" 2>/dev/null)" = "$sha" ] && stage=prepared
+      [ "$(cat "$r/reviewed.sha" 2>/dev/null)" = "$sha" ] && stage=reviewed
+      [ "$(jq -r .sha "$r/posted.json" 2>/dev/null)" = "$sha" ] && stage="posted $(jq -r '.state + " " + .url' "$r/posted.json")"
+      grep -q '^RUN FAIL' "$r/run.log" 2>/dev/null && stage="FAILED ($stage): $(grep '^RUN FAIL' "$r/run.log" | tail -1)"
+      sid="$(cat "$r/session.id" 2>/dev/null)"
+      echo "#$n ${sha:0:7} $stage${sid:+ · resume: cd $r/wt && claude --resume $sid}"
+    done ;;
+  ask)
+    N="${1:?usage: pr-bot ask <repo> <pr> <question>}"; shift
+    RUN="$(run_dir "$N")"
+    [ -f "$RUN/session.id" ] && [ -d "$RUN/wt" ] || die ASK "#$N has no review session"
+    FLAGS=(); while IFS= read -r f; do FLAGS+=("$f"); done < <(claude_flags "$RUN")
+    cd "$RUN/wt" && cap "$REVIEW_TIMEOUT" claude -p --resume "$(cat "$RUN/session.id")" "${FLAGS[@]}" \
+      --output-format json "$*" < /dev/null | grep '^{' | tail -1 | jq -r '.result // "ASK FAIL: no answer"' ;;
+  open)
+    N="${1:?usage: pr-bot open <repo> <pr>}"; RUN="$(run_dir "$N")"
+    [ -f "$RUN/session.id" ] && [ -d "$RUN/wt" ] || die OPEN "#$N has no review session"
+    echo "cd $RUN/wt && claude --resume $(cat "$RUN/session.id")"
+    [ "$(meta "$N" .mig)" = true ] && echo "(its own Supabase stack is stopped: supabase start from there first)" ;;
+esac

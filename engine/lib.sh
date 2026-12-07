@@ -1,0 +1,110 @@
+# Shared settings and helpers. Source with NAME set to a repo's config name (repos/<NAME>.env).
+#
+# Layout, all under the bot user's home:
+#   ~/repos/<NAME>/              the repo's clone, detached at its default branch: the base every worktree starts from
+#   ~/pr-bot-state/<NAME>/       queue.json, and one folder per PR: meta.json, wt/, context.md, review.md, posted.json
+
+set -uo pipefail
+
+ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BOT_DIR="$(dirname "$ENGINE")"
+CONF="$BOT_DIR/repos/${NAME:?NAME is the repo config name}.env"
+[ -f "$CONF" ] || { echo "pr-bot FAIL: no config $CONF" >&2; exit 1; }
+# shellcheck disable=SC1090
+. "$CONF"
+
+# The repo's own settings, from its clone at the default branch, so a PR cannot change how it is reviewed. Only these
+# keys are read, as KEY=value lines, and the host config wins over them.
+REPO_CONF="$HOME/repos/$NAME/.claude/pr-bot.env"
+if [ -f "$REPO_CONF" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    [[ "$line" =~ ^(REVIEW_PROMPT|POST_PROMPT|MODEL|SUPABASE_EXCLUDE|EXTRA_TOOLS|REVIEW_TIMEOUT|POST_TIMEOUT|INSTALL_TIMEOUT)=(.*)$ ]] || continue
+    key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+    value="${value#\"}"; value="${value%\"}"
+    [ -n "${!key:-}" ] || printf -v "$key" '%s' "$value"
+  done < "$REPO_CONF"
+fi
+
+: "${REPO:?REPO (owner/name) missing from $CONF}"
+: "${REVIEW_PROMPT:?REVIEW_PROMPT set in neither $CONF nor $REPO_CONF}"
+: "${POST_PROMPT:?POST_PROMPT set in neither $CONF nor $REPO_CONF}"
+MODEL="${MODEL:-opus}"
+SINCE="${SINCE:-}"
+SUPABASE_EXCLUDE="${SUPABASE_EXCLUDE:-studio,imgproxy,vector,logflare,supavisor}"
+REVIEW_TIMEOUT="${REVIEW_TIMEOUT:-3600}"
+POST_TIMEOUT="${POST_TIMEOUT:-900}"
+INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-900}"
+
+ROOT="$HOME/repos/$NAME"
+STATE="$HOME/pr-bot-state/$NAME"
+LOG=""
+
+# cap <seconds> <command...>: runs the command in its own process group and kills the whole group on timeout
+# (exit 124), so package managers' children die with it. INT/TERM are passed on to the group.
+cap() {
+  local t="$1"; shift
+  perl -e '
+    my $t = shift;
+    my $pid = fork();
+    if (!defined $pid) { exit 125 }
+    if ($pid == 0) { setpgrp(0, 0); exec @ARGV; exit 127 }
+    $SIG{ALRM} = sub { kill("KILL", -$pid); waitpid($pid, 0); exit 124 };
+    $SIG{INT} = $SIG{TERM} = sub { kill("TERM", -$pid); waitpid($pid, 0); exit 143 };
+    alarm $t;
+    waitpid($pid, 0);
+    alarm 0;
+    exit($? >> 8);
+  ' "$t" "$@" 2>&1
+}
+
+die() { echo "$1 FAIL: $2${LOG:+ (log: $LOG)}"; exit 1; }
+
+# step <label> <name> <cmd...>: runs a command into $LOG; on failure prints the tail and exits.
+step() {
+  local label="$1" name="$2"; shift 2
+  echo "\$ $*" >> "$LOG"
+  if ! "$@" >> "$LOG" 2>&1; then
+    echo "$label FAIL: $name (log: $LOG)"
+    tail -15 "$LOG"
+    exit 1
+  fi
+}
+
+run_dir() { echo "$STATE/$1"; }
+wt_dir() { echo "$STATE/$1/wt"; }
+meta() { jq -r "$2" "$STATE/$1/meta.json"; }
+new_uuid() { python3 -c 'import uuid; print(uuid.uuid4())'; }
+dev_port() { echo $((4000 + $1 % 1000)); }
+api_port() { echo $((6000 + $1 % 1000)); }
+kill_ports() { local p; for p in "$(dev_port "$1")" "$(api_port "$1")"; do lsof -tiTCP:"$p" -sTCP:LISTEN 2>/dev/null | xargs -r kill 2>/dev/null; done; }
+is_supabase() { [ -f "$1/supabase/config.toml" ]; }
+
+node_pm_of() {
+  if [ -f "$1/pnpm-lock.yaml" ]; then echo pnpm
+  elif [ -f "$1/yarn.lock" ]; then echo yarn
+  elif [ -f "$1/bun.lockb" ] || [ -f "$1/bun.lock" ]; then echo bun
+  elif [ -f "$1/package-lock.json" ]; then echo npm
+  fi
+}
+
+py_pm_of() {
+  if [ -f "$1/uv.lock" ]; then echo uv
+  elif [ -f "$1/poetry.lock" ]; then echo poetry
+  fi
+}
+
+# DB_URL of whichever Supabase stack the config.toml in <dir> resolves to; empty when it is down.
+supabase_db_url() {
+  (cd "$1" && cap 20 supabase status -o env 2>/dev/null) | sed -n 's/^DB_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' | head -1
+}
+
+# Tools a session may use without asking. A repo's skills add their own grants on top, and EXTRA_TOOLS adds more.
+ALLOWED="Read,Grep,Glob,Write,Edit,Skill,Bash(gh pr view*),Bash(gh pr diff*),Bash(gh pr checks*),Bash(gh pr list*),Bash(gh issue view*),Bash(gh repo view*),Bash(git diff*),Bash(git log*),Bash(git show*),Bash(git status*),Bash(git blame*),Bash(git grep*),Bash(git ls-files*),Bash(git rev-parse*),Bash(git merge-base*),Bash(git fetch*),Bash(cd*),Bash(cp*),Bash(mv*),Bash(rm*),Bash(mkdir*),Bash(sed*),Bash(cat*),Bash(grep*),Bash(ls*),Bash(find*),Bash(head*),Bash(tail*),Bash(wc*),Bash(curl*),Bash(jq*),Bash(lsof*),Bash(kill*),Bash(sleep*),Bash(pnpm*),Bash(npm*),Bash(npx*),Bash(yarn*),Bash(bun*),Bash(bunx*),Bash(node*),Bash(tsx*),Bash(python*),Bash(pytest*),Bash(mypy*),Bash(ruff*),Bash(poetry*),Bash(uv*),Bash(go*),Bash(cargo*),Bash(docker ps*),Bash(docker logs*),Bash(docker exec supabase_*),Bash(psql*),Bash(supabase start*),Bash(supabase stop*),Bash(supabase status*),Bash(supabase db reset*),Bash(supabase db lint*),Bash(supabase db diff*),Bash(supabase migration list*),mcp__playwright"
+# Never: changing the repo or the PR's state, or reaching a hosted database. Posting a review is the post skill's job.
+DENIED="Bash(git push*),Bash(git commit*),Bash(gh pr merge*),Bash(gh pr close*),Bash(gh pr edit*),Bash(gh pr ready*),Bash(gh issue edit*),Bash(gh repo*delete*),Bash(supabase*--linked*),Bash(supabase*--db-url*),Bash(supabase*--remote*),Bash(supabase link*),mcp__supabase"
+
+# Flags for every headless session on a PR: the review, the post and later questions.
+claude_flags() {
+  printf '%s\n' --model "$MODEL" --permission-mode dontAsk --add-dir "$1" \
+    --allowedTools "$ALLOWED${EXTRA_TOOLS:+,$EXTRA_TOOLS}" --disallowedTools "$DENIED"
+}
