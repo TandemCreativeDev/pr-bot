@@ -36,7 +36,8 @@ DEFAULT="$(git symbolic-ref --short refs/remotes/origin/HEAD | cut -d/ -f2-)"
 RULES=(':(glob)**/.claude/**' ':(glob)**/CLAUDE.md' ':(glob)**/.mcp.json')
 OWN_RULES="$(git -C "$WT" diff --name-only --no-renames "origin/$DEFAULT" HEAD -- "${RULES[@]}")"
 if [ -n "$OWN_RULES" ]; then
-  step PREPARE "restore review rules" git -C "$WT" restore --source="origin/$DEFAULT" --staged --worktree -- "${RULES[@]}"
+  # Only the files that differ: restore fails on a pattern that matches nothing.
+  step PREPARE "restore review rules" git -C "$WT" restore --source="origin/$DEFAULT" --staged --worktree --pathspec-from-file=- <<< "$OWN_RULES"
 fi
 
 # Local env files only: .env, .env.local, .env.development*, .env.test*, never one for a remote or production.
