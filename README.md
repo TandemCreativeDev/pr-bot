@@ -18,7 +18,8 @@ A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For eac
 2. **Discover.** Queue each open PR opened after `SINCE` that is not a draft, not from a fork, not yours, not labelled
    `no-ai-review` and never reviewed by the token's account; with `REQUESTED_ONLY=1`, only PRs that request its review.
    With `REQUESTED_ONLY=1` and a `FOLLOWUP_PROMPT`, a PR reviewed at an earlier head that requests the review again
-   is queued as a follow-up. Naming PRs (`pr-bot sweep <name> 412`) lifts all but
+   is queued as a follow-up. With `WAIT_FOR_CI=1`, a queued PR whose head still has Actions runs going waits for a
+   later pass, so the review sees CI's result. Naming PRs (`pr-bot sweep <name> 412`) lifts all but
    the last of those.
 3. **Per PR, one at a time** (`engine/run.sh`):
    - `prepare.sh`: a worktree at the PR head under `~/pr-bot-state/<name>/<n>/wt`, with every `.claude/`, `CLAUDE.md`

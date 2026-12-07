@@ -70,6 +70,12 @@ python3 "$ENGINE/discover.py" "$STATE" "$ME" "$([ "${#PICKED[@]}" -gt 0 ] && ech
 # --- review, one PR at a time ----------------------------------------------------------------------
 FAILED=()
 for n in $(jq -r '.[].number' "$STATE/queue.json"); do
+  # WAIT_FOR_CI=1: a head whose Actions runs are still going waits for a later pass, so the review sees CI's result.
+  if [ -n "$WAIT_FOR_CI" ]; then
+    sha="$(jq -r ".[] | select(.number==$n) | .sha" "$STATE/queue.json")"
+    going="$(gh run list --repo "$REPO" --commit "$sha" --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null)"
+    if [ "${going:-0}" -gt 0 ]; then echo "[#$n] waiting: $going workflow run(s) still going on ${sha:0:7}"; continue; fi
+  fi
   mkdir -p "$STATE/$n"
   "$ENGINE/run.sh" "$n" 2>&1 | tee "$STATE/$n/run.log" | sed -u "s/^/[#$n] /"
   grep -q '^RUN PASS' "$STATE/$n/run.log" || FAILED+=("$n")
