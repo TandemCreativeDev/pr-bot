@@ -71,4 +71,4 @@ sudo -u "$BOT_USER" test -r "$HERE/engine/lib.sh" || { echo "$BOT_USER cannot re
 echo "== systemd"
 install -m 644 "$HERE/systemd/pr-bot.service" "$HERE/systemd/pr-bot.timer" /etc/systemd/system/
 systemctl daemon-reload
-echo "Installed. The timer stays off until the env file is filled in: see README, 'First start'."
+echo "Installed. The timer stays off until the env file is filled in: see README, 'Add a repo'."
