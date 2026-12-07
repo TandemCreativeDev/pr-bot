@@ -25,19 +25,20 @@ if [ -d "$HOME/claude-config/.git" ]; then
 fi
 
 for name in $("$BOT_DIR/bin/pr-bot" repos); do
-  # Stage lines go to the journal as they happen (stderr) and are kept for the notices below.
-  out="$("$BOT_DIR/bin/pr-bot" sweep "$name" 2>&1 | tee /dev/stderr)"
-  if grep -qE '^(PREFLIGHT|DISCOVER) FAIL|^pr-bot FAIL' <<< "$out"; then
-    broken "$name" "$name: $(grep -m1 -E '^(PREFLIGHT|DISCOVER) FAIL|^pr-bot FAIL' <<< "$out")"
-    continue
-  fi
-  fixed "$name"
   repo="$(. "$BOT_DIR/repos/$name.env" && echo "$REPO")"
-  grep -E '^\[#[0-9]+\] RUN (PASS|FAIL)' <<< "$out" | while read -r tag line; do
-    n="${tag//[^0-9]/}"
+  # Each line goes to the journal as it happens, and each review's notice as soon as that review ends.
+  "$BOT_DIR/bin/pr-bot" sweep "$name" 2>&1 | while IFS= read -r line; do
+    printf '%s\n' "$line"
     case "$line" in
-      "RUN PASS"*) read -r _ _ _ rest <<< "$line"; notify "Reviewed $repo#$n: $rest" ;;
-      *) notify "Review of $repo#$n failed: ${line#RUN FAIL: } (on the host: pr-bot status $name)" ;;
+      "PREFLIGHT FAIL"*|"DISCOVER FAIL"*|"pr-bot FAIL"*) broken "$name" "$name: $line" ;;
+      "DISCOVER PASS"*) fixed "$name" ;;
+      "["*"] RUN PASS"*)
+        n="${line%%]*}"; n="${n//[^0-9]/}"
+        read -r _ _ _ _ rest <<< "$line"
+        notify "Reviewed $repo#$n: $rest" ;;
+      "["*"] RUN FAIL"*)
+        n="${line%%]*}"; n="${n//[^0-9]/}"
+        notify "Review of $repo#$n failed: ${line#*RUN FAIL: } (on the host: pr-bot status $name)" ;;
     esac
   done
 done
