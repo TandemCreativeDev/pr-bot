@@ -35,6 +35,15 @@ for name in $REPOS; do
   echo "  $repo in $dir"
 done
 
+if [ -n "${PR_BOT_GH_EXTENSIONS:-}" ]; then
+  echo "== gh extensions"
+  for ext in $PR_BOT_GH_EXTENSIONS; do
+    repo="${ext%@*}"; pin=""; [ "$repo" = "$ext" ] || pin="${ext#*@}"
+    gh extension list | cut -f2 | grep -qx "$repo" || gh extension install "$repo" ${pin:+--pin "$pin"}
+    echo "  $repo${pin:+ at $pin}"
+  done
+fi
+
 echo "== MCP servers"
 claude mcp get playwright >/dev/null 2>&1 \
   || claude mcp add --scope user playwright -- npx -y @playwright/mcp@latest --headless --isolated

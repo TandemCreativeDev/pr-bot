@@ -108,9 +108,11 @@ by. Its code still runs during the review.
 5. **Env files.** Write the repo's untracked env files in the clone, pointing at the local stack only. For a Supabase
    repo, start the stack once (`cd ~/repos/<name> && supabase start`) and copy the URL and keys from `supabase status`.
    Leave model API keys out, so nothing in a review can spend credits beyond the Claude plan.
-6. **Skills.** The prompts' skills must reach the session: from the repo's own `.claude/skills`, or from the shared
+6. **gh extensions.** If the review skill calls one (`gh stack`, for example), list it in `PR_BOT_GH_EXTENSIONS` in
+   the env file and re-run `pr-bot-setup`.
+7. **Skills.** The prompts' skills must reach the session: from the repo's own `.claude/skills`, or from the shared
    config (`PR_BOT_CLAUDE_CONFIG`, plus `./sync.sh` on your laptop for its gitignored parts).
-7. **Try one PR**, then start the timer:
+8. **Try one PR**, then start the timer:
 
    ```bash
    sudo -u reviewer -i pr-bot sweep <name> <pr>
