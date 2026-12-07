@@ -19,7 +19,8 @@ echo "== user"
 id "$BOT_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$BOT_USER"
 usermod -aG docker "$BOT_USER"
 HOME_DIR="$(getent passwd "$BOT_USER" | cut -d: -f6)"
-as_bot() { sudo -u "$BOT_USER" -H bash -lc "$*"; }
+# From the bot's home: npm and others fail in a directory the bot user cannot enter, such as the caller's home.
+as_bot() { sudo -u "$BOT_USER" -H bash -lc "cd ~ && $*"; }
 
 echo "== apt packages"
 apt-get update -qq
@@ -50,7 +51,7 @@ as_bot "command -v poetry >/dev/null || pipx install poetry"
 as_bot "command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash"
 as_bot "grep -q 'pr-bot PATH' ~/.profile || printf '%s\n' '# pr-bot PATH' 'export PATH=\"\$HOME/.local/bin:\$HOME/.bun/bin:\$PATH\"' >> ~/.profile"
 # Playwright's browser needs system libraries, which only root can install.
-npx -y playwright@latest install-deps chromium >/dev/null
+(cd / && npx -y playwright@latest install-deps chromium >/dev/null)
 as_bot "npx -y playwright@latest install chromium >/dev/null"
 
 echo "== layout"
