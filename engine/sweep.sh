@@ -49,7 +49,10 @@ if [ "${#PICKED[@]}" -gt 0 ]; then
   PRS="$(for n in "${PICKED[@]}"; do gh pr view "$n" --repo "$REPO" --json "$FIELDS,state" || exit 1; done \
     | jq -s '[.[] | select(.state == "OPEN")]')" || die DISCOVER "gh pr view failed for one of: ${PICKED[*]}"
 else
-  PRS="$(gh pr list --repo "$REPO" --state open --limit 200 --json "$FIELDS")" || die DISCOVER "gh pr list failed"
+  # REQUESTED_ONLY=1: only PRs that ask the token's account (or one of its teams) for a review.
+  SEARCH=(); [ -n "$REQUESTED_ONLY" ] && SEARCH=(--search "review-requested:@me")
+  PRS="$(gh pr list --repo "$REPO" --state open --limit 200 --json "$FIELDS" ${SEARCH[@]+"${SEARCH[@]}"})" \
+    || die DISCOVER "gh pr list failed"
 fi
 ME="$(gh api user -q .login)" || die DISCOVER "gh api user failed"
 MINE="$STATE/my-reviews.json"
