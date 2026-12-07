@@ -31,6 +31,14 @@ else
   step PREPARE "worktree add" git worktree add --quiet --detach "$WT" "$SHA"
 fi
 
+# What steers the session comes from the default branch, so a PR is not reviewed by its own rules.
+DEFAULT="$(git symbolic-ref --short refs/remotes/origin/HEAD | cut -d/ -f2-)"
+RULES=(':(glob)**/.claude/**' ':(glob)**/CLAUDE.md' ':(glob)**/.mcp.json')
+OWN_RULES="$(git -C "$WT" diff --name-only --no-renames "origin/$DEFAULT" HEAD -- "${RULES[@]}")"
+if [ -n "$OWN_RULES" ]; then
+  step PREPARE "restore review rules" git -C "$WT" restore --source="origin/$DEFAULT" --staged --worktree -- "${RULES[@]}"
+fi
+
 # Local env files only: .env, .env.local, .env.development*, .env.test*, never one for a remote or production.
 git ls-files --others --ignored --exclude-standard --directory 2>/dev/null \
   | grep -E '(^|/)(\.env(\.local|\.development[^/]*|\.test[^/]*)?|\.dev\.vars)$' | grep -v node_modules \
@@ -101,6 +109,11 @@ done
   echo "Worktree (your cwd, detached at the PR head $SHA): $WT"
   echo "Your ports: app $PORT, API $API_PORT. Env files had :3000 and :5173 rewritten to :$PORT and :8000 to :$API_PORT,"
   echo "so start servers on these ports, in the background, and stop them before you finish."
+  if [ -n "$OWN_RULES" ]; then
+    echo "These files are the default branch ($DEFAULT) copies, on purpose, so git status shows them as changed although"
+    echo "the checkout is the PR's head. Review the PR's version with \`git show HEAD:<path>\`:"
+    printf '%s\n' "$OWN_RULES" | sed 's/^/  - /'
+  fi
   if [ "$MIG" = "true" ]; then
     echo "Database: this PR's own Supabase stack, fresh from its migrations and seed. DB_URL=$DB_URL"
     echo "It is yours alone: write the rows a probe needs, and \`supabase db reset\` from your cwd rebuilds it."

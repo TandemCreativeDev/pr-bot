@@ -18,7 +18,8 @@ A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For eac
    `no-ai-review` and never reviewed by the token's account. Naming PRs (`pr-bot sweep <name> 412`) lifts all but
    the last of those.
 3. **Per PR, one at a time** (`engine/run.sh`):
-   - `prepare.sh`: a worktree at the PR head under `~/pr-bot-state/<name>/<n>/wt`, the clone's untracked local env
+   - `prepare.sh`: a worktree at the PR head under `~/pr-bot-state/<name>/<n>/wt`, with every `.claude/`, `CLAUDE.md`
+     and `.mcp.json` taken from the default branch, the clone's untracked local env
      files (`.env`, `.env.local`, `.env.development*`, `.env.test*`), its own Supabase stack on ports 551xx when it
      touches `supabase/migrations`, seeds or `config.toml`, and every lock file's install. `context.md` tells the
      session its ports and database; a stack or install failure goes in there as evidence.
@@ -83,8 +84,9 @@ Two places, so a repo carries its own review rules and a host only says which re
 | `repos/<name>.env` | in `/opt/pr-bot` on the host, gitignored | `REPO`, `SINCE`, and any repo setting to override on this host: `repos/example.env` |
 | `~reviewer/.config/pr-bot/env` | the bot user's home, mode 600 | tokens and the Discord webhook: `env.example` |
 
-The repo file is read as plain `KEY=value` lines, never run, and only from the clone at the default branch: a PR
-cannot change how it is reviewed.
+The repo file is read as plain `KEY=value` lines, never run, and only from the clone at the default branch. The
+session's skills, instructions and settings come from that branch too, so a PR cannot change the rules it is reviewed
+by. Its code still runs during the review.
 
 ## Add a repo
 
