@@ -1,0 +1,3 @@
+# sync.conf (gitignored): one line per repo whose project memory the bot gets.
+# <laptop memory dir> <repo config name, as cloned under ~reviewer/repos/>
+~/.claude/projects/-Users-me-code-my-repo/memory my-repo
