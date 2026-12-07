@@ -1,0 +1,138 @@
+# pr-bot
+
+Reviews every new pull request on a Linux host of your own with Claude Code, and posts the review on GitHub as the
+account whose tokens it holds. Any review and comment skills plug in: a repository names a review prompt and a post
+prompt in `.claude/pr-bot.env`, and the bot runs them in one headless session on a worktree of the PR, with the
+repo's dependencies installed and its local Supabase stack up.
+
+Follow-ups are not automatic. Once the author responds, review the response yourself (for example with a
+follow-up skill that reads your review from GitHub); the bot skips any PR it, or you, already reviewed.
+
+## How a pass works
+
+A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For each repo configured on the host:
+
+1. **Preflight.** Fetch, detach the clone `~/repos/<name>` at the default branch's head, start its base Supabase stack
+   if it is down and apply new migrations to it, and remove the worktree of every PR merged or closed since.
+2. **Discover.** Queue each open PR opened after `SINCE` that is not a draft, not from a fork, not yours, not labelled
+   `no-ai-review` and never reviewed by the token's account. Naming PRs (`pr-bot sweep <name> 412`) lifts all but
+   the last of those.
+3. **Per PR, one at a time** (`engine/run.sh`):
+   - `prepare.sh`: a worktree at the PR head under `~/pr-bot-state/<name>/<n>/wt`, the clone's untracked local env
+     files (`.env`, `.env.local`, `.env.development*`, `.env.test*`), its own Supabase stack on ports 551xx when it
+     touches `supabase/migrations`, seeds or `config.toml`, and every lock file's install. `context.md` tells the
+     session its ports and database; a stack or install failure goes in there as evidence.
+   - `review.sh`: `claude -p` in the worktree with `REVIEW_PROMPT`, `context.md` appended to the system prompt.
+   - `post.sh`: resumes that session with `POST_PROMPT`, then records the review the account now has at that head
+     (`posted.json`), submitted or pending.
+   - The PR's own stack stops; the worktree and session stay for questions until the PR closes.
+4. **Notify.** One Discord message per review posted or failed, and one when a repo's preflight starts or stops
+   failing.
+
+A failed PR resumes from its failed stage on the next pass. A head that moves before the post starts again from
+prepare.
+
+## What it costs and what it can reach
+
+- Each review is a session on the Claude plan behind `CLAUDE_CODE_OAUTH_TOKEN` (Opus unless `MODEL` says otherwise),
+  so it counts against that plan's limits. One review runs at a time.
+- An approval the post skill submits counts as that account's approval. On a repo whose ruleset needs one approval,
+  a clean review makes the PR mergeable with no person reading it.
+- A review runs the PR's code (install scripts, tests, builds) as `reviewer`, which is in the `docker` group and so
+  is root on the host in all but name. Configure only repos whose every writer you trust.
+- Sessions run in `dontAsk` mode: tools outside `engine/lib.sh`'s allow list, the skill's own grants and
+  `EXTRA_TOOLS` are refused. Pushing, committing, merging, closing or editing a PR and any hosted Supabase command
+  are always refused. Posting a review is left to the post skill.
+- Give the host no hosted database key and no model API key: each repo's env files point at its local stack.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `install.sh` | Run as root: `reviewer` user, toolchain, `pr-bot*` commands, systemd units |
+| `bin/pr-bot` | The command line: `sweep`, `status`, `ask`, `open`, `teardown`, `repos` |
+| `bin/pr-bot-setup` | Run as `reviewer` after any config change: clones each repo, links the shared Claude config, checks Claude answers |
+| `bin/pr-bot-run` | One pass, started by the timer |
+| `engine/` | `sweep.sh` (preflight, discover, the loop), `run.sh`, `prepare.sh`, `review.sh`, `post.sh`, `teardown.sh` |
+| `repos/<name>.env` | One per reviewed repo, on the host only (gitignored); `repos/example.env` shows its shape |
+| `pr-bot.env.example` | Shape of a reviewed repo's `.claude/pr-bot.env` |
+| `env.example` | Shape of `~reviewer/.config/pr-bot/env`: tokens and the webhook (mode 600, never committed) |
+| `claude-settings.json` | The bot's `~/.claude/settings.json` |
+| `systemd/pr-bot.{service,timer}` | A pass 2 minutes after the last one ended, so passes never overlap |
+| `sync.sh`, `sync.conf.example` | Run on your laptop: copies gitignored Claude commands and project memory to the host |
+
+## Install
+
+On an Ubuntu 24.04 host with Docker. The clone lives in `/opt/pr-bot`, which the bot user can read but not change:
+
+```bash
+sudo git clone https://github.com/TandemCreativeDev/pr-bot.git /opt/pr-bot
+sudo bash /opt/pr-bot/install.sh
+```
+
+Update later with `sudo git -C /opt/pr-bot pull && sudo bash /opt/pr-bot/install.sh`. `install.sh` copies the
+invoking user's `authorized_keys` to `reviewer`, so `sync.sh` reaches it with the same key.
+
+## Configuration
+
+Two places, so a repo carries its own review rules and a host only says which repos it watches:
+
+| File | Where | Holds |
+|---|---|---|
+| `.claude/pr-bot.env` | in the reviewed repo, read from its default branch | `REVIEW_PROMPT`, `POST_PROMPT` and optional tuning: `pr-bot.env.example` |
+| `repos/<name>.env` | in `/opt/pr-bot` on the host, gitignored | `REPO`, `SINCE`, and any repo setting to override on this host: `repos/example.env` |
+| `~reviewer/.config/pr-bot/env` | the bot user's home, mode 600 | tokens and the Discord webhook: `env.example` |
+
+The repo file is read as plain `KEY=value` lines, never run, and only from the clone at the default branch: a PR
+cannot change how it is reviewed.
+
+## Add a repo
+
+1. **Tokens, once per host.** `claude setup-token` on a machine with a browser, and a fine-grained GitHub token
+   (permissions in `env.example`; an organisation may have to approve it). Put both in
+   `~reviewer/.config/pr-bot/env`: `sudo -u reviewer -i nano ~/.config/pr-bot/env`.
+2. **In the repo**, commit `.claude/pr-bot.env` naming its review and post prompts.
+3. **On the host**, `sudo cp /opt/pr-bot/repos/example.env /opt/pr-bot/repos/<name>.env` and set `REPO` and `SINCE`
+   (now: `date -u +%FT%TZ`, so PRs already open are left alone).
+4. **Setup.** `sudo -u reviewer -i pr-bot-setup` clones it to `~reviewer/repos/<name>`.
+5. **Env files.** Write the repo's untracked env files in the clone, pointing at the local stack only. For a Supabase
+   repo, start the stack once (`cd ~/repos/<name> && supabase start`) and copy the URL and keys from `supabase status`.
+   Leave model API keys out, so nothing in a review can spend credits beyond the Claude plan.
+6. **Skills.** The prompts' skills must reach the session: from the repo's own `.claude/skills`, or from the shared
+   config (`PR_BOT_CLAUDE_CONFIG`, plus `./sync.sh` on your laptop for its gitignored parts).
+7. **Try one PR**, then start the timer:
+
+   ```bash
+   sudo -u reviewer -i pr-bot sweep <name> <pr>
+   sudo systemctl enable --now pr-bot.timer
+   ```
+
+## Running it
+
+All as `reviewer` (`sudo -u reviewer -i ...`), except the journal and the timer.
+
+| Want | Run |
+|---|---|
+| Watch passes | `journalctl -u pr-bot -f` |
+| Where each PR got to | `pr-bot status <name>` |
+| Ask a review's session a question | `pr-bot ask <name> <pr> "why ..."` |
+| Resume a review interactively | `pr-bot open <name> <pr>`, then the command it prints |
+| Review a PR by hand, now | `pr-bot sweep <name> <pr>` |
+| Pause | `sudo systemctl stop pr-bot.timer` |
+
+## Sync
+
+`PR_BOT_HOST=reviewer@<host> ./sync.sh` on your laptop, one way, after changing either of:
+
+- the gitignored parts of the shared Claude config: `commands/` and `skills/_shared/fragments/repo-*.md`;
+- the project memory of a repo in `sync.conf`, copied into the folder Claude Code uses for `~reviewer/repos/<name>`.
+
+The tracked part of the shared config updates itself: each pass pulls `~reviewer/claude-config`.
+
+## Known gaps
+
+- claude.ai connectors (an issue tracker, for example) may not load under a `setup-token` login. A review skill that reads
+  tickets through one then works without them.
+- Worktrees live outside the clone, so project memory reaches a session only if Claude Code keys a worktree's memory
+  to its main checkout. Check which folder under `~reviewer/.claude/projects/` the first session wrote to.
+- Nothing watches the bot: if the host is down, no message says so.
