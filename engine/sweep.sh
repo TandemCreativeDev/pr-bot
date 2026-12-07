@@ -70,6 +70,12 @@ python3 "$ENGINE/discover.py" "$STATE" "$ME" "$([ "${#PICKED[@]}" -gt 0 ] && ech
 # --- review, one PR at a time ----------------------------------------------------------------------
 FAILED=()
 for n in $(jq -r '.[].number' "$STATE/queue.json"); do
+  # A new PR needs a worktree: it waits while MAX_WORKTREES are held, across every repo, until a PR closes and the
+  # cleanup above frees one. A PR that already has its worktree (a follow-up, a resumed failure) goes ahead.
+  if [ ! -d "$STATE/$n/wt" ]; then
+    held="$(find "$HOME/pr-bot-state" -mindepth 3 -maxdepth 3 -type d -name wt 2>/dev/null | wc -l)"
+    if [ "$held" -ge "$MAX_WORKTREES" ]; then echo "[#$n] waiting: $held of $MAX_WORKTREES worktrees held, until a reviewed PR closes"; continue; fi
+  fi
   # WAIT_FOR_CI=1: a head whose Actions runs are still going waits for a later pass, so the review sees CI's result.
   if [ -n "$WAIT_FOR_CI" ]; then
     sha="$(jq -r ".[] | select(.number==$n) | .sha" "$STATE/queue.json")"

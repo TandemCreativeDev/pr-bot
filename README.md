@@ -32,6 +32,8 @@ A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For eac
    - `post.sh`: resumes that session with `POST_PROMPT`, then records the review the account now has at that head
      (`posted.json`), submitted or pending.
    - The PR's own stack stops; the worktree and session stay for questions until the PR closes.
+   - A new PR waits while `MAX_WORKTREES` (default 5, set in the env file) worktrees are held across every repo; a
+     follow-up reuses its own. Merged and closed PRs are cleared at the start of every pass, which frees one.
 4. **Notify.** One Discord message per review posted or failed, and one when a repo's preflight starts or stops
    failing.
 

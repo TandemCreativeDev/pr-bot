@@ -34,6 +34,8 @@ SINCE="${SINCE:-}"
 REQUESTED_ONLY="${REQUESTED_ONLY:-}"
 [ "$REQUESTED_ONLY" = 1 ] || REQUESTED_ONLY=""
 WAIT_FOR_CI="${WAIT_FOR_CI:-}"
+# Host-wide cap on PR worktrees kept (each holds its dependencies): a new review waits while it is reached.
+MAX_WORKTREES="${MAX_WORKTREES:-5}"
 [ "$WAIT_FOR_CI" = 1 ] || WAIT_FOR_CI=""
 SUPABASE_EXCLUDE="${SUPABASE_EXCLUDE:-studio,imgproxy,vector,logflare,supavisor}"
 REVIEW_TIMEOUT="${REVIEW_TIMEOUT:-3600}"
