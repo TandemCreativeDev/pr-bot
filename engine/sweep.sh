@@ -62,7 +62,9 @@ jq -r '.[].number' <<< "$PRS" | while read -r n; do
     | {($n): {pending: any($mine[]; .state == "PENDING"),
               reviewed_sha: ([$mine[] | select(.state != "PENDING" and .state != "DISMISSED")] | last | .commit_id)}}'
 done | jq -s 'add // {}' > "$MINE"
-python3 "$ENGINE/discover.py" "$STATE" "$ME" "$([ "${#PICKED[@]}" -gt 0 ] && echo 1 || echo 0)" "$MINE" "$SINCE" <<< "$PRS" \
+# Follow-ups need REQUESTED_ONLY: a re-request is the signal, so a push alone never starts one.
+FOLLOWUPS="$([ -n "$FOLLOWUP_PROMPT" ] && [ -n "$REQUESTED_ONLY" ] && echo 1 || echo 0)"
+python3 "$ENGINE/discover.py" "$STATE" "$ME" "$([ "${#PICKED[@]}" -gt 0 ] && echo 1 || echo 0)" "$MINE" "$SINCE" "$FOLLOWUPS" <<< "$PRS" \
   || die DISCOVER "discover.py failed"
 
 # --- review, one PR at a time ----------------------------------------------------------------------

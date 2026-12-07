@@ -18,7 +18,7 @@ CONF="$BOT_DIR/repos/${NAME:?NAME is the repo config name}.env"
 REPO_CONF="$HOME/repos/$NAME/.claude/pr-bot.env"
 if [ -f "$REPO_CONF" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
-    [[ "$line" =~ ^(REVIEW_PROMPT|POST_PROMPT|MODEL|SUPABASE_EXCLUDE|EXTRA_TOOLS|REVIEW_TIMEOUT|POST_TIMEOUT|INSTALL_TIMEOUT)=(.*)$ ]] || continue
+    [[ "$line" =~ ^(REVIEW_PROMPT|POST_PROMPT|FOLLOWUP_PROMPT|MODEL|SUPABASE_EXCLUDE|EXTRA_TOOLS|REVIEW_TIMEOUT|POST_TIMEOUT|INSTALL_TIMEOUT)=(.*)$ ]] || continue
     key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
     value="${value#\"}"; value="${value%\"}"
     [ -n "${!key:-}" ] || printf -v "$key" '%s' "$value"
@@ -29,6 +29,7 @@ fi
 : "${REVIEW_PROMPT:?REVIEW_PROMPT set in neither $CONF nor $REPO_CONF}"
 : "${POST_PROMPT:?POST_PROMPT set in neither $CONF nor $REPO_CONF}"
 MODEL="${MODEL:-opus}"
+FOLLOWUP_PROMPT="${FOLLOWUP_PROMPT:-}"
 SINCE="${SINCE:-}"
 REQUESTED_ONLY="${REQUESTED_ONLY:-}"
 [ "$REQUESTED_ONLY" = 1 ] || REQUESTED_ONLY=""

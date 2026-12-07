@@ -5,8 +5,9 @@ account whose tokens it holds. Any review and comment skills plug in: a reposito
 prompt in `.claude/pr-bot.env`, and the bot runs them in one headless session on a worktree of the PR, with the
 repo's dependencies installed and its local Supabase stack up.
 
-Follow-ups are not automatic. Once the author responds, review the response yourself (for example with a
-follow-up skill that reads your review from GitHub); the bot skips any PR it, or you, already reviewed.
+Follow-ups are opt-in. With `REQUESTED_ONLY=1` on the host and a `FOLLOWUP_PROMPT` in the repo, a PR that requests
+your review again after a push is reviewed again in its original session, so the skill sees its own earlier round.
+Without them the bot reviews each PR once and the follow-up is yours.
 
 ## How a pass works
 
@@ -15,7 +16,9 @@ A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For eac
 1. **Preflight.** Fetch, detach the clone `~/repos/<name>` at the default branch's head, start its base Supabase stack
    if it is down and apply new migrations to it, and remove the worktree of every PR merged or closed since.
 2. **Discover.** Queue each open PR opened after `SINCE` that is not a draft, not from a fork, not yours, not labelled
-   `no-ai-review` and never reviewed by the token's account; with `REQUESTED_ONLY=1`, only PRs that request its review. Naming PRs (`pr-bot sweep <name> 412`) lifts all but
+   `no-ai-review` and never reviewed by the token's account; with `REQUESTED_ONLY=1`, only PRs that request its review.
+   With `REQUESTED_ONLY=1` and a `FOLLOWUP_PROMPT`, a PR reviewed at an earlier head that requests the review again
+   is queued as a follow-up. Naming PRs (`pr-bot sweep <name> 412`) lifts all but
    the last of those.
 3. **Per PR, one at a time** (`engine/run.sh`):
    - `prepare.sh`: a worktree at the PR head under `~/pr-bot-state/<name>/<n>/wt`, with every `.claude/`, `CLAUDE.md`
@@ -23,7 +26,8 @@ A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For eac
      files (`.env`, `.env.local`, `.env.development*`, `.env.test*`), its own Supabase stack on ports 551xx when it
      touches `supabase/migrations`, seeds or `config.toml`, and every lock file's install. `context.md` tells the
      session its ports and database; a stack or install failure goes in there as evidence.
-   - `review.sh`: `claude -p` in the worktree with `REVIEW_PROMPT`, `context.md` appended to the system prompt.
+   - `review.sh`: `claude -p` in the worktree with `REVIEW_PROMPT`, `context.md` appended to the system prompt. A
+     follow-up moves the same worktree to the new head and resumes the PR's review session with `FOLLOWUP_PROMPT`.
    - `post.sh`: resumes that session with `POST_PROMPT`, then records the review the account now has at that head
      (`posted.json`), submitted or pending.
    - The PR's own stack stops; the worktree and session stay for questions until the PR closes.
