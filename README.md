@@ -98,8 +98,9 @@ by. Its code still runs during the review.
    (permissions in `env.example`; an organisation may have to approve it). Put both in
    `~reviewer/.config/pr-bot/env`: `sudo -u reviewer -i nano ~/.config/pr-bot/env`.
 2. **In the repo**, commit `.claude/pr-bot.env` naming its review and post prompts.
-3. **On the host**, `sudo cp /opt/pr-bot/repos/example.env /opt/pr-bot/repos/<name>.env` and set `REPO` and `SINCE`
-   (now: `date -u +%FT%TZ`, so PRs already open are left alone).
+3. **On the host**, `sudo cp /opt/pr-bot/repos/example.env /opt/pr-bot/repos/<name>.env` and set `REPO`, then either
+   `REQUESTED_ONLY=1` (review only PRs that request you) or `SINCE` (now: `date -u +%FT%TZ`, so PRs already open are
+   left alone). The first pass takes every PR that qualifies, one at a time.
 4. **Setup.** `sudo -u reviewer -i pr-bot-setup` clones it to `~reviewer/repos/<name>`.
 5. **Env files.** Write the repo's untracked env files in the clone, pointing at the local stack only. For a Supabase
    repo, start the stack once (`cd ~/repos/<name> && supabase start`) and copy the URL and keys from `supabase status`.
