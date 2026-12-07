@@ -35,5 +35,13 @@ if [ -z "$REVIEW" ] || [ "$(jq -r .id <<< "$REVIEW")" = "$BEFORE" ]; then
   tail -15 "$RUN/post.md"
   exit 1
 fi
-jq --arg sha "$SHA" '{sha: $sha, review_id: .id, state, url: .html_url}' <<< "$REVIEW" > "$RUN/posted.json"
+# Findings by the severity dot that opens a comment, or a line of the review body (🔴 blocking, 🟡 warning,
+# 🟢 suggestion, 🟣 praise). A review that uses no dots counts none.
+LINES="$( { jq -r '.body // ""' <<< "$REVIEW"; gh api "repos/$REPO/pulls/$N/reviews/$(jq -r .id <<< "$REVIEW")/comments" \
+  --paginate --jq '.[].body | split("\n")[0]' 2>/dev/null; } )"
+count() { grep -c "^$1" <<< "$LINES"; }
+jq --arg sha "$SHA" --arg title "$(meta "$N" .title)" \
+  --argjson blocking "$(count 🔴)" --argjson warning "$(count 🟡)" --argjson suggestion "$(count 🟢)" --argjson praise "$(count 🟣)" \
+  '{sha: $sha, review_id: .id, state, url: .html_url, title: $title,
+    counts: {blocking: $blocking, warning: $warning, suggestion: $suggestion, praise: $praise}}' <<< "$REVIEW" > "$RUN/posted.json"
 echo "POST PASS #$N ($(jq -r .state "$RUN/posted.json"))"
