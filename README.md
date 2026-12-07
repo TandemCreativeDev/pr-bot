@@ -96,7 +96,7 @@ by. Its code still runs during the review.
 
 1. **Tokens, once per host.** `claude setup-token` on a machine with a browser, and a fine-grained GitHub token
    (permissions in `env.example`; an organisation may have to approve it). Put both in
-   `~reviewer/.config/pr-bot/env`: `sudo -u reviewer -i nano ~/.config/pr-bot/env`.
+   `~reviewer/.config/pr-bot/env`: `sudo -u reviewer nano /home/reviewer/.config/pr-bot/env` (a full path: your shell would expand `~` to your own home).
 2. **In the repo**, commit `.claude/pr-bot.env` naming its review and post prompts.
 3. **On the host**, `sudo cp /opt/pr-bot/repos/example.env /opt/pr-bot/repos/<name>.env` and set `REPO`, then either
    `REQUESTED_ONLY=1` (review only PRs that request you) or `SINCE` (now: `date -u +%FT%TZ`, so PRs already open are
