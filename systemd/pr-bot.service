@@ -1,0 +1,13 @@
+[Unit]
+Description=Review new pull requests with Claude (one pass)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=reviewer
+WorkingDirectory=/home/reviewer
+ExecStart=/usr/local/bin/pr-bot-run
+# A review takes up to an hour, plus the post; a pass that outlives this is killed and resumes next pass.
+TimeoutStartSec=2h
+Nice=10

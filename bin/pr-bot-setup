@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Setup as the bot user, after the env file and repos/*.env are filled in: an optional shared Claude config, a clone
+# per configured repo, the Playwright MCP, and a check that Claude and GitHub both answer. Safe to re-run, and re-run
+# it after adding a repo config.
+#
+# Usage (as the bot user): pr-bot-setup
+set -euo pipefail
+BOT_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+set -a; . "$HOME/.config/pr-bot/env"; set +a
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
+: "${GH_TOKEN:?GH_TOKEN missing from ~/.config/pr-bot/env}"
+: "${CLAUDE_CODE_OAUTH_TOKEN:?CLAUDE_CODE_OAUTH_TOKEN missing from ~/.config/pr-bot/env}"
+
+if [ -n "${PR_BOT_CLAUDE_CONFIG:-}" ]; then
+  echo "== Claude config from $PR_BOT_CLAUDE_CONFIG"
+  [ -d "$HOME/claude-config/.git" ] || git clone -q "$PR_BOT_CLAUDE_CONFIG" "$HOME/claude-config"
+  # Agents, skills and commands come from the shared config; settings.json stays this host's own.
+  for item in agents skills commands CLAUDE.md; do
+    target="$HOME/.claude/$item"
+    [ -e "$HOME/claude-config/$item" ] || continue
+    if [ -e "$target" ] && [ ! -L "$target" ]; then echo "  $target exists and is not a link: left alone"; continue; fi
+    ln -sfn "$HOME/claude-config/$item" "$target"
+  done
+fi
+
+echo "== GitHub"
+gh auth status >/dev/null 2>&1 || { echo "GH_TOKEN is rejected: gh auth status" >&2; exit 1; }
+gh auth setup-git
+REPOS="$("$BOT_DIR/bin/pr-bot" repos)"
+[ -n "$REPOS" ] || { echo "no repo configs in $BOT_DIR/repos (copy example.env)" >&2; exit 1; }
+for name in $REPOS; do
+  repo="$(. "$BOT_DIR/repos/$name.env" && echo "$REPO")"
+  dir="$HOME/repos/$name"
+  [ -d "$dir/.git" ] || gh repo clone "$repo" "$dir" -- -q
+  echo "  $repo in $dir"
+done
+
+echo "== MCP servers"
+claude mcp get playwright >/dev/null 2>&1 \
+  || claude mcp add --scope user playwright -- npx -y @playwright/mcp@latest --headless --isolated
+
+echo "== Claude"
+answer="$(claude -p --model sonnet "Reply with the single word ok" 2>&1 | tail -1)"
+[ "$answer" = ok ] || { echo "claude -p answered: $answer" >&2; exit 1; }
+echo "  claude -p answers"
+echo "Done. Next: each repo's untracked env files in ~/repos/<name> (README), then the timer."

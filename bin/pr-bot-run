@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# One pass, started by pr-bot.timer: sweep every configured repo and tell Discord about each review posted or failed.
+#
+# Usage (as the bot user): pr-bot-run
+set -uo pipefail
+BOT_DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+set -a; . "$HOME/.config/pr-bot/env"; set +a
+STATE="$HOME/.local/state/pr-bot"; mkdir -p "$STATE"
+
+notify() {
+  echo "notify: $1"
+  [ -n "${DISCORD_WEBHOOK_URL:-}" ] || return 0
+  jq -n --arg c "$1" '{content: $c, username: "pr-bot"}' \
+    | curl -fsS -m 20 -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK_URL" >/dev/null \
+    || echo "notify: Discord refused the message"
+}
+
+# A failure before any PR runs repeats every pass: say it once, and again when it clears.
+broken() { [ -f "$STATE/$1.failed" ] || notify "pr-bot: $2"; echo "$2" > "$STATE/$1.failed"; }
+fixed() { [ -f "$STATE/$1.failed" ] && rm -f "$STATE/$1.failed" && notify "pr-bot: $1 works again"; return 0; }
+
+if [ -d "$HOME/claude-config/.git" ]; then
+  if git -C "$HOME/claude-config" pull -q --ff-only; then fixed claude-config
+  else broken claude-config "cannot update ~/claude-config (git pull --ff-only failed)"; fi
+fi
+
+for name in $("$BOT_DIR/bin/pr-bot" repos); do
+  out="$("$BOT_DIR/bin/pr-bot" sweep "$name" 2>&1)"
+  printf '%s\n' "$out"
+  if grep -qE '^(PREFLIGHT|DISCOVER) FAIL|^pr-bot FAIL' <<< "$out"; then
+    broken "$name" "$name: $(grep -m1 -E '^(PREFLIGHT|DISCOVER) FAIL|^pr-bot FAIL' <<< "$out")"
+    continue
+  fi
+  fixed "$name"
+  repo="$(. "$BOT_DIR/repos/$name.env" && echo "$REPO")"
+  grep -E '^\[#[0-9]+\] RUN (PASS|FAIL)' <<< "$out" | while read -r tag line; do
+    n="${tag//[^0-9]/}"
+    case "$line" in
+      "RUN PASS"*) read -r _ _ _ rest <<< "$line"; notify "Reviewed $repo#$n: $rest" ;;
+      *) notify "Review of $repo#$n failed: ${line#RUN FAIL: } (on the host: pr-bot status $name)" ;;
+    esac
+  done
+done

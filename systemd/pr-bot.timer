@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for new pull requests every 2 minutes
+
+[Timer]
+OnBootSec=5min
+OnActiveSec=1min
+# Counted from the end of the last pass, so a long review never overlaps the next pass.
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target
