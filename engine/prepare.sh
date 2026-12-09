@@ -123,7 +123,7 @@ done
     echo "Database: the base Supabase stack, at the default branch's schema (this PR changes none). DB_URL=$DB_URL"
     echo "Later reviews use it too: wrap every probe that writes in BEGIN; ... ROLLBACK;."
   fi
-  [ -n "$DB_URL" ] && echo "Use \`psql \"\$DB_URL\"\` for SQL. There is no hosted database here."
+  [ -n "$DB_URL" ] && echo "Use \`psql \"\$DB_URL\"\` for SQL. That stack is local: a hosted database is reached only through a read-only URL the repo's review skill names, when the env file sets one."
   if [ -n "$STACK_NOTE" ]; then echo; echo "$STACK_NOTE"; fi
   if [ -n "$INSTALL_FAIL" ]; then
     echo
