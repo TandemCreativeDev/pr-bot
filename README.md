@@ -51,7 +51,10 @@ prepare.
 - Sessions run in `dontAsk` mode: tools outside `engine/lib.sh`'s allow list, the skill's own grants and
   `EXTRA_TOOLS` are refused. Pushing, committing, merging, closing or editing a PR and any hosted Supabase command
   are always refused. Posting a review is left to the post skill.
-- Give the host no hosted database key and no model API key: each repo's env files point at its local stack.
+- Give the host no hosted database key and no model API key: each repo's env files point at its local stack. The
+  one exception is a read-only role: a URL for a Postgres role with `SELECT` on the tables a review may read, its
+  transactions read-only, set in the env file, where every session sees it. Any PR's code can read it too, so grant
+  only data every writer to the repo may see.
 
 ## Files
 
