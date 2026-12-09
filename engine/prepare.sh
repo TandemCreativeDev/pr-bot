@@ -11,6 +11,7 @@
 N="${1:?usage: prepare.sh <pr>}"
 RUN="$(run_dir "$N")"; WT="$(wt_dir "$N")"
 mkdir -p "$RUN"
+FAIL_FILE="$RUN/failed.txt"
 LOG="$RUN/prepare.log"; : > "$LOG"
 cd "$ROOT" || exit 1
 

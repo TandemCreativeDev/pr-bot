@@ -3,7 +3,7 @@
 # head is skipped, so a re-run resumes where the last one failed.
 #
 # Usage: NAME=<repo config> run.sh <pr>
-# Ends with "RUN PASS #<n> <state> <url>" or "RUN FAIL: #<n> at <stage>".
+# Ends with "RUN PASS #<n> <state> <url>" or "RUN FAIL: #<n> at <stage>: <why, when known>".
 
 . "$(dirname "$0")/lib.sh"
 N="${1:?usage: run.sh <pr>}"
@@ -12,10 +12,12 @@ SHA="$(jq -r ".[] | select(.number==$N) | .sha" "$STATE/queue.json")"
 [ -n "$SHA" ] || die RUN "#$N is not in the queue"
 
 stage() {
-  local name="$1"; shift
+  local name="$1" why; shift
+  rm -f "$RUN/failed.txt"
   if ! "$@"; then
+    why="$(cat "$RUN/failed.txt" 2>/dev/null)"
     "$ENGINE/teardown.sh" "$N" >/dev/null
-    echo "RUN FAIL: #$N at $name"
+    echo "RUN FAIL: #$N at $name${why:+: $why}"
     exit 1
   fi
 }

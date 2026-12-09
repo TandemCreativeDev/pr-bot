@@ -64,14 +64,49 @@ cap() {
   ' "$t" "$@" 2>&1
 }
 
-die() { echo "$1 FAIL: $2${LOG:+ (log: $LOG)}"; exit 1; }
+# fail <label> <reason>: prints a stage's failure line and keeps the reason in $FAIL_FILE, which run.sh passes on.
+fail() {
+  echo "$1 FAIL: $2${LOG:+ (log: $LOG)}"
+  [ -z "${FAIL_FILE:-}" ] || echo "$2" > "$FAIL_FILE"
+}
+die() { fail "$1" "$2"; exit 1; }
+
+# known_cause <text>: one line naming a failure pr-bot knows from the text of an error, or nothing.
+known_cause() {
+  local line
+  if line="$(grep -iE -m1 "hit your .*limit|usage limit|(5-hour|weekly|session|opus|sonnet) limit|limit reached|rate_limit_error" <<< "$1")"; then
+    echo "Claude usage limit reached ($(sed -E 's/^[[:space:]]+//' <<< "$line" | cut -c1-160)); retries each pass until it resets"
+  elif grep -qiE "/login|sign-in was not accepted|invalid api key|oauth token|authentication_error" <<< "$1"; then
+    echo "Claude refused the sign-in: renew CLAUDE_CODE_OAUTH_TOKEN with claude setup-token"
+  elif grep -qiE "overloaded|api error: 5[0-9][0-9]|api_error|internal server error" <<< "$1"; then
+    echo "Anthropic API unavailable; retries next pass"
+  elif grep -qiE "bad credentials|HTTP 401|token .*(expired|revoked|invalid)" <<< "$1"; then
+    echo "GitHub refused GH_TOKEN: it expired or was revoked"
+  elif grep -qiE "API rate limit exceeded|secondary rate limit" <<< "$1"; then
+    echo "GitHub API rate limit reached; retries next pass"
+  fi
+}
+
+# claude_cause <result json> <log> <exit code>: why a headless Claude run failed, or nothing when it did not.
+claude_cause() {
+  local status
+  [ "$3" -ne 0 ] || [ "$(jq -r .is_error "$1" 2>/dev/null)" = true ] || return 0
+  status="$(jq -r '.api_error_status // empty' "$1" 2>/dev/null)"
+  case "$status" in
+    429) known_cause "$(jq -r '.result // empty' "$1")" | grep . || echo "Claude usage limit reached; retries each pass until it resets" ;;
+    401|403) echo "Claude refused the sign-in: renew CLAUDE_CODE_OAUTH_TOKEN with claude setup-token" ;;
+    5??) echo "Anthropic API unavailable ($status); retries next pass" ;;
+    *) known_cause "$(jq -r '.result // empty' "$1" 2>/dev/null; tail -30 "$2")" ;;
+  esac
+}
 
 # step <label> <name> <cmd...>: runs a command into $LOG; on failure prints the tail and exits.
 step() {
-  local label="$1" name="$2"; shift 2
+  local label="$1" name="$2" cause; shift 2
   echo "\$ $*" >> "$LOG"
   if ! "$@" >> "$LOG" 2>&1; then
-    echo "$label FAIL: $name (log: $LOG)"
+    cause="$(known_cause "$(tail -30 "$LOG")")"
+    fail "$label" "$name${cause:+: $cause}"
     tail -15 "$LOG"
     exit 1
   fi

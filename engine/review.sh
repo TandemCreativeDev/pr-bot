@@ -7,7 +7,7 @@
 . "$(dirname "$0")/lib.sh"
 N="${1:?usage: review.sh <pr>}"
 RUN="$(run_dir "$N")"; WT="$(wt_dir "$N")"
-LOG="$RUN/review.log"
+LOG="$RUN/review.log"; FAIL_FILE="$RUN/failed.txt"
 SHA="$(meta "$N" .sha)"
 [ "$(cat "$RUN/prepare.ok" 2>/dev/null)" = "$SHA" ] || die REVIEW "#$N not prepared at $SHA"
 
@@ -34,10 +34,11 @@ RC=$?
 grep '^{' "$LOG" | tail -1 > "$RUN/review.json"   # cap folds stderr in; the result is the last JSON line
 kill_ports "$N"
 
-[ "$RC" -eq 124 ] && die REVIEW "#$N timed out after ${REVIEW_TIMEOUT}s (resume: cd $WT && claude --resume $SID)"
+[ "$RC" -eq 124 ] && die REVIEW "timed out after $((REVIEW_TIMEOUT / 60)) min (REVIEW_TIMEOUT; resume: cd $WT && claude --resume $SID)"
 jq -r '.result // empty' "$RUN/review.json" > "$RUN/review.md" 2>/dev/null
 if [ "$RC" -ne 0 ] || [ ! -s "$RUN/review.md" ] || [ "$(jq -r .is_error "$RUN/review.json" 2>/dev/null)" = true ]; then
-  echo "REVIEW FAIL: #$N returned no report (exit $RC, log: $LOG)"
+  CAUSE="$(claude_cause "$RUN/review.json" "$LOG" "$RC")"
+  fail REVIEW "${CAUSE:-the session returned no report (exit $RC)}"
   tail -15 "$RUN/review.md" 2>/dev/null || tail -15 "$LOG"
   exit 1
 fi

@@ -8,11 +8,12 @@
 . "$(dirname "$0")/lib.sh"
 N="${1:?usage: post.sh <pr>}"
 RUN="$(run_dir "$N")"; WT="$(wt_dir "$N")"
-LOG="$RUN/post.log"
+LOG="$RUN/post.log"; FAIL_FILE="$RUN/failed.txt"
 SHA="$(meta "$N" .sha)"
 [ "$(cat "$RUN/reviewed.sha" 2>/dev/null)" = "$SHA" ] || die POST "#$N not reviewed at $SHA"
 
-ME="$(gh api user -q .login)" || die POST "gh api user failed"
+ME="$(gh api user -q .login 2> "$RUN/gh.err")" \
+  || die POST "$(known_cause "$(cat "$RUN/gh.err")" | grep . || echo "gh api user failed: $(head -1 "$RUN/gh.err")")"
 # Any head: a skill posts at the PR's current head, which a push during the review moves past $SHA.
 latest_mine() {
   gh api "repos/$REPO/pulls/$N/reviews" --paginate --slurp \
@@ -27,12 +28,18 @@ cap "$POST_TIMEOUT" claude -p --resume "$(cat "$RUN/session.id")" "${FLAGS[@]}" 
   --append-system-prompt "$(cat "$RUN/context.md")" --output-format json "${POST_PROMPT//%n/$N}" \
   < /dev/null > "$LOG" 2>&1
 RC=$?
+[ "$RC" -eq 124 ] && die POST "timed out after $((POST_TIMEOUT / 60)) min (POST_TIMEOUT)"
 grep '^{' "$LOG" | tail -1 > "$RUN/post.json"
 jq -r '.result // empty' "$RUN/post.json" > "$RUN/post.md" 2>/dev/null
 
 REVIEW="$(latest_mine)"
 if [ -z "$REVIEW" ] || [ "$(jq -r .id <<< "$REVIEW")" = "$BEFORE" ]; then
-  echo "POST FAIL: #$N no new review by $ME (exit $RC, log: $LOG)"
+  # The session's own failure first, then a command the permissions refused, then what the skill said instead.
+  CAUSE="$(claude_cause "$RUN/post.json" "$LOG" "$RC")"
+  REFUSED="$(jq -r '[.permission_denials[]? | .tool_input.command // .tool_name] | last // empty' "$RUN/post.json" 2>/dev/null)"
+  [ -z "$CAUSE" ] && [ -n "$REFUSED" ] && CAUSE="no review posted: the permissions refused \`$(cut -c1-120 <<< "$REFUSED")\`"
+  [ -z "$CAUSE" ] && CAUSE="no review posted; the post skill said: $(grep -m1 . "$RUN/post.md" | cut -c1-200)"
+  fail POST "$CAUSE"
   tail -15 "$RUN/post.md"
   exit 1
 fi
