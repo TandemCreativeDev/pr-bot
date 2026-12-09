@@ -37,10 +37,11 @@ if [ -z "$REVIEW" ] || [ "$(jq -r .id <<< "$REVIEW")" = "$BEFORE" ]; then
   exit 1
 fi
 # Findings by the severity dot that opens a comment, or a line of the review body (🔴 blocking, 🟡 warning,
-# 🟢 suggestion, 🟣 praise). A review that uses no dots counts none.
+# 🟢 suggestion, 🟣 praise), where the dot may follow a list marker and one anchor such as `path:line`:.
+# A review that uses no dots counts none.
 LINES="$( { jq -r '.body // ""' <<< "$REVIEW"; gh api "repos/$REPO/pulls/$N/reviews/$(jq -r .id <<< "$REVIEW")/comments" \
   --paginate --jq '.[].body | split("\n")[0]' 2>/dev/null; } )"
-count() { grep -c "^$1" <<< "$LINES"; }
+count() { grep -cE "^([-*] +)?([^ ]+ +)?$1" <<< "$LINES"; }
 jq --arg sha "$SHA" --arg title "$(meta "$N" .title)" \
   --argjson blocking "$(count 🔴)" --argjson warning "$(count 🟡)" --argjson suggestion "$(count 🟢)" --argjson praise "$(count 🟣)" \
   '{sha: $sha, commit_id, review_id: .id, state, url: .html_url, title: $title,
