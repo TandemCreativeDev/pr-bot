@@ -52,9 +52,15 @@ for name in $("$BOT_DIR/bin/pr-bot" repos); do
       "DISCOVER PASS"*) fixed "$name" ;;
       "["*"] waiting: "*" worktrees held"*) n="${line%%]*}"; echo "${repo#*/} #${n//[^0-9]/}" >> "$WAITING" ;;
       "["*"] RUN PASS"*)
+        rm -f "$STATE/$name-$n.failed"
         notify "$(review_line "$repo" "$n" "$HOME/pr-bot-state/$name/$n/posted.json" "$title")" ;;
       "["*"] RUN FAIL"*)
-        notify "❌ ${repo#*/} #$n [$title](https://github.com/$repo/pull/$n) review failed: ${line#*RUN FAIL: #$n } (pr-bot status $name)" ;;
+        # A failed PR is retried every pass: say each cause once, not every two minutes until it clears.
+        why="${line#*RUN FAIL: #$n }"
+        if [ "$(cat "$STATE/$name-$n.failed" 2>/dev/null)" != "$why" ]; then
+          echo "$why" > "$STATE/$name-$n.failed"
+          notify "❌ ${repo#*/} #$n [$title](https://github.com/$repo/pull/$n) review failed $why (pr-bot status $name)"
+        fi ;;
     esac
   done
 done
