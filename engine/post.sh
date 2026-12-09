@@ -13,9 +13,10 @@ SHA="$(meta "$N" .sha)"
 [ "$(cat "$RUN/reviewed.sha" 2>/dev/null)" = "$SHA" ] || die POST "#$N not reviewed at $SHA"
 
 ME="$(gh api user -q .login)" || die POST "gh api user failed"
+# Any head: a skill posts at the PR's current head, which a push during the review moves past $SHA.
 latest_mine() {
   gh api "repos/$REPO/pulls/$N/reviews" --paginate --slurp \
-    | jq -c --arg me "$ME" --arg sha "$SHA" '[.[][] | select(.user.login == $me and .commit_id == $sha)] | last // empty'
+    | jq -c --arg me "$ME" '[.[][] | select(.user.login == $me)] | last // empty'
 }
 BEFORE="$(latest_mine | jq -r '.id // empty')"
 
@@ -31,7 +32,7 @@ jq -r '.result // empty' "$RUN/post.json" > "$RUN/post.md" 2>/dev/null
 
 REVIEW="$(latest_mine)"
 if [ -z "$REVIEW" ] || [ "$(jq -r .id <<< "$REVIEW")" = "$BEFORE" ]; then
-  echo "POST FAIL: #$N no new review by $ME at ${SHA:0:7} (exit $RC, log: $LOG)"
+  echo "POST FAIL: #$N no new review by $ME (exit $RC, log: $LOG)"
   tail -15 "$RUN/post.md"
   exit 1
 fi
@@ -42,6 +43,6 @@ LINES="$( { jq -r '.body // ""' <<< "$REVIEW"; gh api "repos/$REPO/pulls/$N/revi
 count() { grep -c "^$1" <<< "$LINES"; }
 jq --arg sha "$SHA" --arg title "$(meta "$N" .title)" \
   --argjson blocking "$(count 🔴)" --argjson warning "$(count 🟡)" --argjson suggestion "$(count 🟢)" --argjson praise "$(count 🟣)" \
-  '{sha: $sha, review_id: .id, state, url: .html_url, title: $title,
+  '{sha: $sha, commit_id, review_id: .id, state, url: .html_url, title: $title,
     counts: {blocking: $blocking, warning: $warning, suggestion: $suggestion, praise: $praise}}' <<< "$REVIEW" > "$RUN/posted.json"
 echo "POST PASS #$N ($(jq -r .state "$RUN/posted.json"))"
