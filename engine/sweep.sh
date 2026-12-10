@@ -3,7 +3,7 @@
 # to review, and review them one at a time.
 #
 # Usage: NAME=<repo config> sweep.sh [<pr>...]     with PR numbers: exactly those (draft/author/since filters off)
-# Prints PREFLIGHT, DISCOVER and per-PR stage lines, each PR ending in "RUN PASS #<n> <url>" or "RUN FAIL: #<n> ...".
+# Prints PREFLIGHT, DISCOVER and per-PR stage lines, each PR ending in "RUN PASS #<n> <url>", "RUN FAIL: #<n> ..." or "RUN MOVED #<n> ...".
 # Exit 1 if any PR failed; re-running resumes each from its failed stage.
 
 . "$(dirname "$0")/lib.sh"
@@ -84,6 +84,6 @@ for n in $(jq -r '.[].number' "$STATE/queue.json"); do
   fi
   mkdir -p "$STATE/$n"
   "$ENGINE/run.sh" "$n" 2>&1 | tee "$STATE/$n/run.log" | sed -u "s/^/[#$n] /"
-  grep -q '^RUN PASS' "$STATE/$n/run.log" || FAILED+=("$n")
+  grep -qE '^RUN (PASS|MOVED)' "$STATE/$n/run.log" || FAILED+=("$n")
 done
 [ "${#FAILED[@]}" -eq 0 ] || { echo "failed: ${FAILED[*]} (pr-bot sweep $NAME ${FAILED[*]} resumes each)"; exit 1; }
