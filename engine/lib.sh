@@ -146,7 +146,8 @@ ALLOWED="Read,Grep,Glob,Write,Edit,Skill,Bash(gh pr view*),Bash(gh pr diff*),Bas
 DENIED="Bash(git push*),Bash(git commit*),Bash(git -C * push*),Bash(git -C * commit*),Bash(git -c * push*),Bash(git -c * commit*),Bash(git --git-dir* push*),Bash(git --git-dir* commit*),Bash(git --work-tree* push*),Bash(git --work-tree* commit*),Bash(gh pr merge*),Bash(gh pr close*),Bash(gh pr edit*),Bash(gh pr ready*),Bash(gh issue edit*),Bash(gh repo*delete*),Bash(supabase*--linked*),Bash(supabase*--db-url*),Bash(supabase*--remote*),Bash(supabase link*),Bash(bunx supabase*--linked*),Bash(bunx supabase*--db-url*),Bash(bunx supabase*--remote*),Bash(bunx supabase link*),mcp__supabase"
 
 # Flags for every headless session on a PR: the review, the post and later questions. A shell redirect is checked
-# against path-scoped Edit rules only, so the run folder, which holds the worktree, gets one.
+# against path-scoped Edit rules only, so the run folder, which holds the worktree, gets one. $1 is absolute, so
+# `/$1` gives the `//` prefix Claude Code reads as the filesystem root; a single `/` anchors at the cwd.
 claude_flags() {
   printf '%s\n' --model "$MODEL" --permission-mode dontAsk --add-dir "$1" \
     --allowedTools "$ALLOWED,Edit(/$1/**)${EXTRA_TOOLS:+,$EXTRA_TOOLS}" --disallowedTools "$DENIED"
