@@ -145,8 +145,9 @@ ALLOWED="Read,Grep,Glob,Write,Edit,Skill,Bash(gh pr view*),Bash(gh pr diff*),Bas
 # Never: changing the repo or the PR's state, or reaching a hosted database other than through a read-only role (README). Posting a review is the post skill's job.
 DENIED="Bash(git push*),Bash(git commit*),Bash(git -C * push*),Bash(git -C * commit*),Bash(gh pr merge*),Bash(gh pr close*),Bash(gh pr edit*),Bash(gh pr ready*),Bash(gh issue edit*),Bash(gh repo*delete*),Bash(supabase*--linked*),Bash(supabase*--db-url*),Bash(supabase*--remote*),Bash(supabase link*),Bash(bunx supabase*--linked*),Bash(bunx supabase*--db-url*),Bash(bunx supabase*--remote*),Bash(bunx supabase link*),mcp__supabase"
 
-# Flags for every headless session on a PR: the review, the post and later questions.
+# Flags for every headless session on a PR: the review, the post and later questions. A shell redirect is checked
+# against path-scoped Edit rules only, so the run folder, which holds the worktree, gets one.
 claude_flags() {
   printf '%s\n' --model "$MODEL" --permission-mode dontAsk --add-dir "$1" \
-    --allowedTools "$ALLOWED${EXTRA_TOOLS:+,$EXTRA_TOOLS}" --disallowedTools "$DENIED"
+    --allowedTools "$ALLOWED,Edit(/$1/**)${EXTRA_TOOLS:+,$EXTRA_TOOLS}" --disallowedTools "$DENIED"
 }
