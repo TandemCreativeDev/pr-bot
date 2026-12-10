@@ -104,6 +104,7 @@ for cmd in "${INSTALLS[@]+"${INSTALLS[@]}"}"; do
 done
 
 # --- context for the session -----------------------------------------------------------------------
+mkdir -p "$RUN/tmp"
 {
   echo "## pr-bot environment"
   echo
@@ -111,6 +112,9 @@ done
   echo "Worktree (your cwd, detached at the PR head $SHA): $WT"
   echo "Your ports: app $PORT, API $API_PORT. Env files had :3000 and :5173 rewritten to :$PORT and :8000 to :$API_PORT,"
   echo "so start servers on these ports, in the background, and stop them before you finish."
+  echo "Scratch: $RUN/tmp. Write probes, logs and redirected output there: a write outside $WT and $RUN, /tmp included,"
+  echo "is refused. Start each command with the command itself: \`export VAR=value && cmd\`, not \`VAR=value cmd\`, and"
+  echo "\`cd <dir> && git ...\`, not \`git -C <dir> ...\`; the other forms are refused."
   if [ -n "$OWN_RULES" ]; then
     echo "These files are the default branch ($DEFAULT) copies, on purpose, so git status shows them as changed although"
     echo "the checkout is the PR's head. Review the PR's version with \`git show HEAD:<path>\`:"
