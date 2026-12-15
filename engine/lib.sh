@@ -80,6 +80,11 @@ known_cause() {
     echo "Claude refused the sign-in: renew CLAUDE_CODE_OAUTH_TOKEN with claude setup-token"
   elif grep -qiE "overloaded|api error: 5[0-9][0-9]|api_error|internal server error" <<< "$1"; then
     echo "Anthropic API unavailable; retries next pass"
+  elif grep -iE "could not resolve host|i/o timeout|failed to connect|connection (refused|reset|timed out)|network is unreachable" <<< "$1" | grep -qi github \
+    || grep -qiE "error connecting to api\.github\.com|gateway timeout|status code: 5[0-9][0-9]" <<< "$1"; then
+    # gh auth status calls a token invalid whenever its request fails, so a network fault must be caught first. A
+    # network error must name GitHub on its line: a local stack's refused connection is not GitHub's.
+    echo "GitHub unreachable (DNS, network or a GitHub outage); retries next pass"
   elif grep -qiE "bad credentials|HTTP 401|token .*(expired|revoked|invalid)" <<< "$1"; then
     echo "GitHub refused GH_TOKEN: it expired or was revoked"
   elif grep -qiE "API rate limit exceeded|secondary rate limit" <<< "$1"; then
