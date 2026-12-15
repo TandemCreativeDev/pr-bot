@@ -28,21 +28,25 @@ review_line() {
 }
 
 # A failure before any PR runs repeats every pass: say it once it has lasted ALERT_AFTER passes in a row, so a
-# network blip that clears by the next pass stays in the journal, and again when it clears.
+# network blip that clears by the next pass stays in the journal, and again when it clears. The state file holds
+# the passes failed so far, then the failure; once Discord has heard, it holds only the failure.
 ALERT_AFTER="${ALERT_AFTER:-3}"
 broken() {
   local n
-  n="$(head -1 "$STATE/$1.failed" 2>/dev/null | grep -xE '[0-9]+' || echo 0)"
-  n=$((n + 1))
-  [ "$n" -ne "$ALERT_AFTER" ] || notify "pr-bot: $2"
-  printf '%s\n%s\n' "$n" "$2" > "$STATE/$1.failed"
+  n="$(head -1 "$STATE/$1.failed" 2>/dev/null)"
+  if [[ "$n" =~ ^[0-9]*$ ]] && [ $((n + 1)) -lt "$ALERT_AFTER" ]; then
+    printf '%s\n%s\n' $((n + 1)) "$2" > "$STATE/$1.failed"
+    return 0
+  fi
+  [[ "$n" =~ ^[0-9]*$ ]] && notify "pr-bot: $2"
+  echo "$2" > "$STATE/$1.failed"
 }
 fixed() {
   local n
   [ -f "$STATE/$1.failed" ] || return 0
-  n="$(head -1 "$STATE/$1.failed" | grep -xE '[0-9]+' || echo "$ALERT_AFTER")"
+  n="$(head -1 "$STATE/$1.failed")"
   rm -f "$STATE/$1.failed"
-  [ "$n" -lt "$ALERT_AFTER" ] || notify "pr-bot: $1 works again"
+  [[ "$n" =~ ^[0-9]*$ ]] || notify "pr-bot: $1 works again"
 }
 
 if [ -d "$HOME/claude-config/.git" ]; then
