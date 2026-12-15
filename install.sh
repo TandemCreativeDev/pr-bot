@@ -50,9 +50,8 @@ as_bot "command -v bun >/dev/null && bun --version | grep -qx $BUN_VERSION || cu
 as_bot "command -v poetry >/dev/null || pipx install poetry"
 as_bot "command -v claude >/dev/null || curl -fsSL https://claude.ai/install.sh | bash"
 as_bot "grep -q 'pr-bot PATH' ~/.profile || printf '%s\n' '# pr-bot PATH' 'export PATH=\"\$HOME/.local/bin:\$HOME/.bun/bin:\$PATH\"' >> ~/.profile"
-# Playwright's browser needs system libraries, which only root can install.
+# Playwright's browser needs system libraries, which only root can install. pr-bot-setup installs the browser itself.
 (cd / && npx -y playwright@latest install-deps chromium >/dev/null)
-as_bot "npx -y playwright@latest install chromium >/dev/null"
 
 echo "== layout"
 # The laptop's sync.sh logs in as the bot user with the key that already reaches the admin account.

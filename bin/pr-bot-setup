@@ -45,8 +45,13 @@ if [ -n "${PR_BOT_GH_EXTENSIONS:-}" ]; then
 fi
 
 echo "== MCP servers"
-claude mcp get playwright >/dev/null 2>&1 \
-  || claude mcp add --scope user playwright -- npx -y @playwright/mcp@latest --headless --isolated
+# The MCP and its browser move together: each MCP release expects one browser build, which @latest would outrun.
+# To upgrade, change the version here and re-run this script.
+PLAYWRIGHT_MCP=@playwright/mcp@0.0.87
+(cd ~ && npx -y "$PLAYWRIGHT_MCP" install-browser chrome-for-testing >/dev/null 2>&1) \
+  || { echo "$PLAYWRIGHT_MCP install-browser failed" >&2; exit 1; }
+claude mcp remove --scope user playwright >/dev/null 2>&1 || true
+claude mcp add --scope user playwright -- npx -y "$PLAYWRIGHT_MCP" --headless --isolated --browser chromium
 
 echo "== Claude"
 answer="$(claude -p --model sonnet "Reply with the single word ok" 2>&1 | tail -1)"
