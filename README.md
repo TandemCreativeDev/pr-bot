@@ -131,7 +131,10 @@ by. Its code still runs during the review.
 
 ## Running it
 
-All as `reviewer` (`sudo -u reviewer -i ...`), except the journal and the timer.
+All as `reviewer` (`sudo -u reviewer -i ...`), except the journal and the timer. Without `-i`, sudo's shorter PATH
+cannot find `claude` or `pr-bot`. Name paths under `/home/reviewer` in full: your own shell expands a glob there
+before sudo runs, cannot read the folder, and fails with `zsh: no matches found`. Run a glob inside reviewer's shell
+instead: `sudo -u reviewer -i bash -c 'ls ~/.cache/ms-playwright/chromium*'`.
 
 | Want | Run |
 |---|---|
