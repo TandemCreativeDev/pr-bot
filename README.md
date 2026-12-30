@@ -14,7 +14,10 @@ Without them the bot reviews each PR once and the follow-up is yours.
 A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For each repo configured on the host:
 
 1. **Preflight.** Fetch, detach the clone `~/repos/<name>` at the default branch's head, start its base Supabase stack
-   if it is down and apply new migrations to it, and remove the worktree of every PR merged or closed since.
+   if it is down and apply new migrations to it, and remove the worktree of every PR merged or closed since. The base
+   stack is disposable: if `supabase migration up` fails, usually because old local rows break a new migration,
+   `supabase db reset --local` rebuilds it and the pass goes on. If the reset fails too, the preflight fails, and keeps
+   failing without another reset until the default branch moves or you reset the stack by hand (see Running it).
 2. **Discover.** Queue each open PR opened after `SINCE` that is not a draft, not from a fork, not yours, not labelled
    `no-ai-review` and never reviewed by the token's account; with `REQUESTED_ONLY=1`, only PRs that request its review.
    With `REQUESTED_ONLY=1` and a `FOLLOWUP_PROMPT`, a PR reviewed at an earlier head that requests the review again
@@ -35,7 +38,8 @@ A systemd timer starts `pr-bot-run` 2 minutes after the last pass ended. For eac
    - A new PR waits while `MAX_WORKTREES` (default 5, set in the env file) worktrees are held across every repo; a
      follow-up reuses its own. Merged and closed PRs are cleared at the start of every pass, which frees one.
 4. **Notify.** One Discord message per review posted or failed, one when a repo's preflight has failed
-   `ALERT_AFTER` passes in a row (default 3) and one when it stops failing, and one when `MAX_WORKTREES` first
+   `ALERT_AFTER` passes in a row (default 3) and one when it stops failing, one when the base stack was reset, naming
+   the migration that failed (existing rows in a hosted database can break it too), and one when `MAX_WORKTREES` first
    holds a review back (naming the PRs holding them) and when it clears. A failure names its stage and, when pr-bot
    knows it, its cause: a Claude usage limit (with the reset the CLI gave), a refused Claude or GitHub sign-in, the
    API or GitHub being unreachable, a timeout, or the post command the permissions refused. A PR that keeps failing
@@ -143,6 +147,7 @@ instead: `sudo -u reviewer -i bash -c 'ls ~/.cache/ms-playwright/chromium*'`.
 | Ask a review's session a question | `pr-bot ask <name> <pr> "why ..."` |
 | Resume a review interactively | `pr-bot open <name> <pr>`, then the command it prints |
 | Review a PR by hand, now | `pr-bot sweep <name> <pr>` |
+| Rebuild a base stack whose reset failed | `sudo -u reviewer -i bash -c 'cd ~/repos/<name> && supabase db reset'` |
 | Pause | `sudo systemctl stop pr-bot.timer` |
 
 ## Sync

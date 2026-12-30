@@ -67,6 +67,7 @@ for name in $("$BOT_DIR/bin/pr-bot" repos); do
     esac
     case "$line" in
       "PREFLIGHT FAIL"*|"DISCOVER FAIL"*|"pr-bot FAIL"*) broken "$name" "$name: $line" ;;
+      "PREFLIGHT RESET: "*) notify "♻️ ${repo#*/}: ${line#PREFLIGHT RESET: }" ;;
       "DISCOVER PASS"*) fixed "$name" ;;
       "["*"] waiting: "*" worktrees held"*) n="${line%%]*}"; echo "${repo#*/} #${n//[^0-9]/}" >> "$WAITING" ;;
       "["*"] RUN PASS"*)
