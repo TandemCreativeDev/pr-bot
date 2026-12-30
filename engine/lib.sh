@@ -105,16 +105,22 @@ claude_cause() {
   esac
 }
 
+# run <cmd...>: runs a command into $LOG and returns its exit code.
+run() { echo "\$ $*" >> "$LOG"; "$@" >> "$LOG" 2>&1; }
+
+# step_failed <label> <name>: reports the command that just failed in $LOG, prints the tail and exits.
+step_failed() {
+  local cause
+  cause="$(known_cause "$(tail -30 "$LOG")")"
+  fail "$1" "$2${cause:+: $cause}"
+  tail -15 "$LOG"
+  exit 1
+}
+
 # step <label> <name> <cmd...>: runs a command into $LOG; on failure prints the tail and exits.
 step() {
-  local label="$1" name="$2" cause; shift 2
-  echo "\$ $*" >> "$LOG"
-  if ! "$@" >> "$LOG" 2>&1; then
-    cause="$(known_cause "$(tail -30 "$LOG")")"
-    fail "$label" "$name${cause:+: $cause}"
-    tail -15 "$LOG"
-    exit 1
-  fi
+  local label="$1" name="$2"; shift 2
+  run "$@" || step_failed "$label" "$name"
 }
 
 run_dir() { echo "$STATE/$1"; }
